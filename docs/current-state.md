@@ -14,6 +14,7 @@ and recovers verified results by the original intent. Migrations `0024` and `002
 grant and server-held preview evidence and participate in owner erasure. Both integrations
 are explicitly enabled for the demo. Release and real account acceptance remain open.
 [Integration verification](reviews/2026-12-02-synthetic-pas-integration.md)
+[Phase 10 remediation follow-up](reviews/2026-12-02-phase-10-remediation.md)
 
 The browser displays the question submitted by the successful preview request
 and suppresses confirmation when that exact question is unavailable after
