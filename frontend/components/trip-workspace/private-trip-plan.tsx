@@ -42,6 +42,35 @@ export function PrivateTripPlan({ tripId }: { tripId: string }) {
     };
   }, [tripId]);
 
+  useEffect(() => {
+    const revalidate = () => {
+      if (document.visibilityState !== "visible") return;
+      active.current?.abort();
+      active.current = null;
+      setState(null);
+      setPreviewQuestion(null);
+      setBusy(true);
+      const request = new AbortController();
+      active.current = request;
+      void travelApi.privatePlanStatus(tripId, request.signal).then((value) => {
+        if (!request.signal.aborted) setState(value);
+      }).catch(() => {
+        if (!request.signal.aborted) setNotice("Private planning is unavailable for this trip.");
+      }).finally(() => {
+        if (!request.signal.aborted) {
+          active.current = null;
+          setBusy(false);
+        }
+      });
+    };
+    window.addEventListener("focus", revalidate);
+    document.addEventListener("visibilitychange", revalidate);
+    return () => {
+      window.removeEventListener("focus", revalidate);
+      document.removeEventListener("visibilitychange", revalidate);
+    };
+  }, [tripId]);
+
   async function act(operation: "preview" | "confirm" | "status", value?: string) {
     if (active.current) return;
     const request = new AbortController();
