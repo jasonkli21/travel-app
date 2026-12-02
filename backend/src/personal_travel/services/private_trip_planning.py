@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel
 
 from personal_travel.clients.private_dispatch import DispatchBinding, canonical, verify_preview
+from personal_travel.clients.private_plan import PlanPreview
 from personal_travel.models.private_plan import PrivatePlanPrepared
 from personal_travel.services.errors import not_found
 from personal_travel.services.private_dispatch import (
@@ -18,6 +19,20 @@ from personal_travel.services.private_dispatch import (
 from personal_travel.services.trips import TripService
 
 AllocatePreview = Callable[[UUID, CreatedForDispatch, UUID, UUID], DispatchBinding]
+
+
+def _disclosure_context(metadata: PlanPreview) -> tuple[str, ...]:
+    selected: list[str] = []
+    for item in metadata.selected_context:
+        if item.category == "conversation_history":
+            selected.append(f"Private conversation history: up to {item.turns} turns")
+        elif item.category == "domain_current":
+            labels = {"trip_revision": "trip revision", "trip_title": "trip title"}
+            selected.extend(labels[field] for field in item.fields)
+        elif item.category == "ai_memory":
+            labels = {"content": "saved memory content"}
+            selected.extend(labels[field] for field in item.fields)
+    return tuple(selected)
 
 
 class PrivateTripPlanState(BaseModel):
@@ -55,11 +70,7 @@ class PrivateTripPlanning:
             intent=UUID(prepared.binding.original_key),
             expires_at=expiry,
             input_tokens_estimated=prepared.metadata.input_tokens_estimated,
-            context=(
-                "Trip title and revision",
-                "Authorized saved memory",
-                "Private conversation history",
-            ),
+            context=_disclosure_context(prepared.metadata),
         )
 
     def _load(

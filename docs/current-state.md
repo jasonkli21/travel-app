@@ -15,6 +15,18 @@ grant and server-held preview evidence and participate in owner erasure. Both in
 are explicitly enabled for the demo. Release and real account acceptance remain open.
 [Integration verification](reviews/2026-12-02-synthetic-pas-integration.md)
 
+The browser displays the question submitted by the successful preview request
+and suppresses confirmation when that exact question is unavailable after
+status recovery or has been edited. Verified preview metadata now drives the
+displayed source classes and fields. Confirmation expiry is presented as a
+safe manual-planning outcome. These changes have frontend lint, typecheck, and
+unit-test coverage, plus a backend test proving disclosure derives from
+verified projection metadata. A real two-tab browser and native paired
+acceptance run is still required. A distinct new-intent lifecycle and live PAS
+capability check remain held pending an additive journal/dispatch design and
+independent policy verification. Do not advertise repeat planning as available
+or treat this synthetic integration as production-ready.
+
 ## Implemented locally
 
 Travel owns trips, itinerary, reservations, places, private attachments, imports,

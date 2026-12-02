@@ -107,10 +107,10 @@ export function PrivateTripPlan({ tripId }: { tripId: string }) {
       ) : null}
       {state?.state === "preview" && state.intent ? (
         <div className={styles.preview}>
-          <h4>Context for this trip</h4>
+          <h4>Verified context selected for this request</h4>
           {previewQuestion ? <p>{previewQuestion}</p> : null}
           <ul>{state.context.map((item) => <li key={item}>{item}</li>)}</ul>
-          <p>Excludes bookings, addresses, attachments, private notes, research, and other trips.</p>
+          <p>Only the listed fields and history are included. Other trip details are excluded by the synthetic planning contract.</p>
           <p>{state.input_tokens_estimated} estimated input tokens. Expires at {state.expires_at ? new Date(state.expires_at).toLocaleTimeString() : "an unknown time"}.</p>
           {previewQuestion && previewQuestion === draft.trim() ? (
             <button type="button" className="primary" disabled={busy}
