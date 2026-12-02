@@ -11,6 +11,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 import httpx
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -45,6 +46,7 @@ from personal_travel.models.private_plan import (
     PrivatePlanBinding,
     PrivatePlanConfirmation,
     PrivatePlanIntent,
+    PrivatePlanPrepared,
 )
 from personal_travel.models.trip import Trip
 from personal_travel.services.errors import DomainError, not_found
@@ -123,6 +125,17 @@ class CreatedForDispatch:
     receipt: PlanReceipt
 
 
+class _StoredPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    binding: DispatchBinding
+    create_body: str = Field(max_length=2000, repr=False)
+    create_signature: str = Field(pattern="^[0-9a-f]{128}$", repr=False)
+    preview_body: str = Field(max_length=4000, repr=False)
+    preview_signature: str = Field(pattern="^[0-9a-f]{128}$", repr=False)
+    envelope: str = Field(max_length=8000, repr=False)
+    confirmation: str = Field(max_length=512, repr=False)
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class PreparedTravelDispatch:
     binding: DispatchBinding
@@ -130,6 +143,34 @@ class PreparedTravelDispatch:
     preview_receipt: PlanReceipt
     envelope: bytes
     confirmation_body: bytes
+
+    def stored(self) -> bytes:
+        return (
+            _StoredPreview(
+                binding=self.binding,
+                create_body=self.create_receipt.body.decode("utf-8"),
+                create_signature=self.create_receipt.signature,
+                preview_body=self.preview_receipt.body.decode("utf-8"),
+                preview_signature=self.preview_receipt.signature,
+                envelope=self.envelope.decode("utf-8"),
+                confirmation=self.confirmation_body.decode("utf-8"),
+            )
+            .model_dump_json()
+            .encode("utf-8")
+        )
+
+    @classmethod
+    def load(cls, raw: bytes) -> "PreparedTravelDispatch":
+        if not 0 < len(raw) <= 16384:
+            raise ValueError("private plan preview unavailable")
+        artifact = _StoredPreview.model_validate_json(raw)
+        return cls(
+            artifact.binding,
+            PlanReceipt(artifact.create_body.encode(), artifact.create_signature),
+            PlanReceipt(artifact.preview_body.encode(), artifact.preview_signature),
+            artifact.envelope.encode(),
+            artifact.confirmation.encode(),
+        )
 
     @property
     def metadata(self) -> PlanPreview:
@@ -193,16 +234,35 @@ class PrivateDispatchJournal:
     """Use the existing private-plan binding and explicit local test registration."""
 
     def __init__(
-        self, legacy: PrivatePlanJournal, registration: DispatchRegistration | None = None
+        self,
+        legacy: PrivatePlanJournal,
+        registration: DispatchRegistration | None = None,
+        *,
+        retain_preview: bool = False,
     ) -> None:
         self.legacy = legacy
         self.registration = registration
         self.session = legacy.session
+        self.retain_preview = retain_preview
 
     def _registration(self) -> DispatchRegistration:
         if self.registration is None or self.legacy.receipts is None:
             raise not_found("private plan")
-        return self.registration
+        registration = self.registration
+        mapping = self.legacy.receipts.owner
+        if mapping is not None and (
+            mapping.pas_owner,
+            mapping.travel_owner,
+            mapping.issuer,
+            mapping.subject,
+        ) != (
+            registration.pas_owner,
+            registration.travel_owner,
+            self.legacy.principal.issuer,
+            self.legacy.principal.subject,
+        ):
+            raise not_found("private plan")
+        return registration
 
     def _principal(self) -> AuthIdentity:
         registration = self._registration()
@@ -380,13 +440,22 @@ class PrivateDispatchJournal:
             authority.intent.preview_digest = digest(preview_receipt.body)
             authority.intent.preview_expires_at = expiry
             authority.intent.state = "preview_ready"
-            return PreparedTravelDispatch(
+            prepared = PreparedTravelDispatch(
                 binding,
                 create_receipt,
                 preview_receipt,
                 envelope,
                 canonical(confirmation.model_dump()),
             )
+            if self.retain_preview:
+                self.session.add(
+                    PrivatePlanPrepared(
+                        binding_id=authority.plan.id,
+                        owner_id=authority.plan.owner_id,
+                        artifacts=prepared.stored(),
+                    )
+                )
+            return prepared
 
     def _row(self, plan: PrivatePlanBinding) -> PrivatePlanConfirmation | None:
         return self.session.get(PrivatePlanConfirmation, plan.id, with_for_update=True)
@@ -554,8 +623,8 @@ class PrivateDispatchCaller:
         with legacy.session.begin():
             self.journal._principal()
         reservation = legacy.reserve_create(trip_id=trip_id, create_key=create_key, title=title)
-        if reservation.conversation_id is not None:
-            # Established legacy rows cannot fabricate a missing original artifact.
+        if not reservation.newly_reserved:
+            # Pending and established rows cannot be used to resend the original create.
             raise not_found("private plan")
         receipt = self.http.receipt(PLAN_PATH, create_body(create_key, title), status=201)
         conversation = legacy.bind_created_conversation(

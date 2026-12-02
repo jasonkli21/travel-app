@@ -97,7 +97,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install --yes age
+          sudo apt-get install --yes age postgresql-client-16
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
           createdb --host localhost --username travel --maintenance-db postgres travel_recovery_source
           createdb --host localhost --username travel --maintenance-db postgres travel_recovery_restore
           cleanup() {

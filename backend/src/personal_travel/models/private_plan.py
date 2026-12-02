@@ -134,3 +134,21 @@ class PrivatePlanConfirmation(Base):
             name="wire",
         ),
     )
+
+
+class PrivatePlanPrepared(Base):
+    """Server-held synthetic receipt bytes for reload and original-key recovery."""
+
+    __tablename__ = "personal_ai_private_plan_prepared"
+
+    binding_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("personal_ai_private_plan_intents.binding_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    owner_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    artifacts: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("octet_length(artifacts) BETWEEN 1 AND 16384", name="bounded"),
+    )

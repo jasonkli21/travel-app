@@ -15,12 +15,20 @@ travel_dsn="postgresql+psycopg://travel_lane@/travel_pair?host=$database_dir/soc
 pas_dsn="postgresql://travel_lane@127.0.0.1:$pg_port/pas_pair"
 pas="$lane_dir/pas"
 python_path="$pas/backend:$pas/backend/src:$pas/reference-apps/src:$pas/sdk/python/src:$pas/adapters/mcp_source/src:$pas/adapters/mcp_context/src:$harness"
+if [ "${PAIR_INSTALLED_CORE:-0}" = 1 ]; then
+  python_path="$pas/backend:$harness"
+fi
 cd "$pas/backend"
 env -i PATH="$PATH" APP_ENVIRONMENT=test AI_PROVIDER=fake AI_MODEL=fake \
+  TRAVEL_PAIR_INSTALLED_CORE="${PAIR_INSTALLED_CORE:-0}" \
+  TRAVEL_PAIR_BROWSER_MODULE="${PAIR_BROWSER_MODULE:-}" \
+  TRAVEL_PAIR_BROWSER_PORT="${PAIR_BROWSER_PORT:-56560}" \
+  TRAVEL_PAIR_BROWSER_ONLY="${PAIR_BROWSER_ONLY:-0}" \
   TRAVEL_PAIR_DISTINCT_OWNER="${PAIR_DISTINCT_OWNER:-0}" \
   TRAVEL_PAIR_EVIDENCE="${PAIR_EVIDENCE_DIR:-$harness/evidence}" \
   TRAVEL_PAIR_PG_BIN="$pg_bin" TRAVEL_PAIR_PG_PORT="$pg_port" \
   TRAVEL_PAIR_PG_PID="$(head -1 "$database_dir/data/postmaster.pid")" \
+  TRAVEL_PAIR_PG_VERSION="$("$pg_bin/postgres" --version)" \
   TRAVEL_PAIR_PYTHON="${PAIR_TRAVEL_PYTHON:-/workspace/travel-app/backend/.venv/bin/python}" \
   TRAVEL_PAIR_TRAVEL_DSN="$travel_dsn" TRAVEL_PAIR_PAS_DSN="$pas_dsn" \
   PERSISTENCE_LOCAL_POSTGRES_DSN="$pas_dsn" PYTHONPATH="$python_path" \

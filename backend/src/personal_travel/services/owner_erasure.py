@@ -35,9 +35,11 @@ _DATA_TABLES = frozenset(
         "booking_imports",
         "itinerary_proposals",
         "personal_ai_sidecar_anchors",
+        "answer_context_grants",
         "personal_ai_private_plan_bindings",
         "personal_ai_private_plan_confirmations",
         "personal_ai_private_plan_intents",
+        "personal_ai_private_plan_prepared",
         "delegated_source_commands",
     }
 )

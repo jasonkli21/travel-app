@@ -474,6 +474,7 @@ export function travelSidecarActions(policy: PersonalAISidecarActionPolicy | nul
   };
 }
 
+export const privateTripPlanDemoEnabled = process.env.NEXT_PUBLIC_TRAVEL_PRIVATE_PLAN_DEMO === "1";
 export const personalAiContextEnabled =
   process.env.NEXT_PUBLIC_PERSONAL_AI_CONTEXT_ENABLED === "true";
 
@@ -615,7 +616,28 @@ const expectedRevision = (revision: number) => ({
   "X-Expected-Revision": String(revision),
 });
 
+export interface PrivateTripPlanState {
+  state: "ready" | "preview" | "not_sent" | "expired" | "unknown" | "claimed"
+    | "send_started" | "completed" | "quarantined";
+  route: "synthetic";
+  intent: string | null;
+  expires_at: string | null;
+  input_tokens_estimated: number | null;
+  context: string[];
+  answer: string | null;
+}
+
 export const travelApi = {
+  privatePlanStatus: (tripId: string, signal: AbortSignal) =>
+    request<PrivateTripPlanState>(`/trips/${tripId}/assistant/private-plan`, { signal }),
+  previewPrivatePlan: (tripId: string, question: string, signal: AbortSignal) =>
+    request<PrivateTripPlanState>(`/trips/${tripId}/assistant/private-plan/preview`, {
+      method: "POST", body: JSON.stringify({ question }), signal,
+    }),
+  confirmPrivatePlan: (tripId: string, intent: string, signal: AbortSignal) =>
+    request<PrivateTripPlanState>(`/trips/${tripId}/assistant/private-plan/confirm`, {
+      method: "POST", body: JSON.stringify({ intent }), signal,
+    }),
   getAssistantActionPolicy: (tripId: string) =>
     request<PersonalAISidecarActionPolicy>(
       `/trips/${tripId}/assistant/execution-options`,

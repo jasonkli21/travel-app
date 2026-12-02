@@ -691,7 +691,7 @@ def test_older_postgresql_restore_uses_independently_retained_submit_checkpoint(
             )
             config.attributes["connection"] = connection
             command.downgrade(config, "0022")
-            command.upgrade(config, "0023")
+            command.upgrade(config, "head")
             command.check(config)
         # A new session on the restored database sees a valid preview but the missing durable
         # submission conflicts with the outside checkpoint. No POST or disclosure can follow.

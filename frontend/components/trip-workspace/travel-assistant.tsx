@@ -10,10 +10,13 @@ import {
   type PersonalAISidecarPreview,
   type PersonalAISidecarTurnInput,
   type TripDetail,
+  personalAiContextEnabled,
+  privateTripPlanDemoEnabled,
   travelSidecarActions,
   travelApi,
 } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
+import { PrivateTripPlan } from "./private-trip-plan";
 import styles from "./travel-assistant.module.css";
 
 type AssistantReference = {
@@ -80,6 +83,8 @@ export default function TravelAssistant({
   selectionNote,
   onRemoveReference,
 }: Props) {
+  const [privateTrip, setPrivateTrip] = useState<string | null>(null);
+  const privateMode = privateTripPlanDemoEnabled && (privateTrip === trip.id || !personalAiContextEnabled);
   const [messages, setMessages] = useState<PersonalAISidecarMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [excludedSources, setExcludedSources] = useState<PersonalAIContextSourceClass[]>([]);
@@ -119,7 +124,7 @@ export default function TravelAssistant({
   const actions = travelSidecarActions(actionPolicy);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || privateMode || !personalAiContextEnabled) return;
     let cancelled = false;
     void travelApi.getAssistantActionPolicy(trip.id)
       .then((policy) => {
@@ -144,9 +149,10 @@ export default function TravelAssistant({
         }
       });
     return () => { cancelled = true; };
-  }, [open, trip.id]);
+  }, [open, privateMode, trip.id]);
 
   useEffect(() => {
+    if (privateMode || !personalAiContextEnabled) return;
     const savedConversation = window.sessionStorage.getItem(storageKey(trip.id, "conversation"));
     if (!savedConversation) return;
 
@@ -159,7 +165,7 @@ export default function TravelAssistant({
         if (!cancelled) setError(errorMessage(failure));
       })
     return () => { cancelled = true; };
-  }, [trip.id]);
+  }, [privateMode, trip.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -171,6 +177,7 @@ export default function TravelAssistant({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && busy === null) {
         event.preventDefault();
+        setPrivateTrip(null);
         onClose();
         return;
       }
@@ -346,9 +353,17 @@ export default function TravelAssistant({
             <h2 id="travel-assistant-heading" ref={heading} tabIndex={-1}>Ask about this trip</h2>
             <p className="muted">{trip.title}</p>
           </div>
-          <button className="iconButton" type="button" onClick={onClose} disabled={busy !== null} aria-label="Close assistant">Close</button>
+          <button className="iconButton" type="button" onClick={() => { setPrivateTrip(null); onClose(); }} disabled={busy !== null} aria-label="Close assistant">Close</button>
         </header>
 
+        {privateTripPlanDemoEnabled && personalAiContextEnabled ? (
+          <button className="secondary" type="button" disabled={busy !== null}
+            aria-pressed={privateMode}
+            onClick={() => setPrivateTrip(privateMode ? null : trip.id)}>
+            {privateMode ? "Back to travel assistant" : "Open private planning demo"}
+          </button>
+        ) : null}
+        {privateMode ? <PrivateTripPlan key={trip.id} tripId={trip.id} /> : <>
         <p className={styles.disclosure}>
           Review the planned context before sending. Travel checks trip ownership again when it reads
           records; Personal AI checks the shared source policy again before generation. Responses,
@@ -485,6 +500,7 @@ export default function TravelAssistant({
 
         {error ? <p className="formError" role="alert">{error}</p> : null}
         {notice ? <p className="formHint" role="status">{notice}</p> : null}
+        </>}
       </section>
     </div>
   );

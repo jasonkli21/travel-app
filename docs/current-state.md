@@ -1,10 +1,19 @@
 # Current implementation state — Travel
 
-Updated 2026-10-14. This is the living delivery boundary. Code, contracts,
+Updated 2026-12-02. This is the living delivery boundary. Code, contracts,
 migrations and tests take precedence over plans. The stabilization patch is based
 on `09584976d46c67c97a19c72d173b2ee88dbcb31c`; final commit/source identity and exact checks are recorded in the
 [verification record](stabilization-2026-10-14.md). Independent final review and
 external acceptance remain open.
+
+## Synthetic PAS integration
+
+The isolated Travel source uses a separate trip grant and authenticated answer-context route.
+The private planning panel previews the selected trip's synthetic context, requires confirmation
+and recovers verified results by the original intent. Migrations `0024` and `0025` retain the
+grant and server-held preview evidence and participate in owner erasure. Both integrations
+are explicitly enabled for the demo. Release and real account acceptance remain open.
+[Integration verification](reviews/2026-12-02-synthetic-pas-integration.md)
 
 ## Implemented locally
 

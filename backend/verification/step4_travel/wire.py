@@ -25,8 +25,13 @@ def restrict_network():
             if isinstance(address, str) and address.startswith("/tmp/step4-travel-db."):
                 return
         if event in {
-            "socket.bind", "socket.connect", "socket.getaddrinfo", "socket.gethostbyname",
-            "socket.gethostbyaddr", "socket.sendto", "socket.sendmsg",
+            "socket.bind",
+            "socket.connect",
+            "socket.getaddrinfo",
+            "socket.gethostbyname",
+            "socket.gethostbyaddr",
+            "socket.sendto",
+            "socket.sendmsg",
         }:
             blocked.append(event)
             print(f"FIXTURE_NETWORK_EGRESS_BLOCKED {event}", file=sys.stderr, flush=True)
@@ -43,7 +48,10 @@ def encode(value):
 def exchange(port, verb, path, *, body=b"", headers=None, ca=None):
     if ca:
         connection = http.client.HTTPSConnection(
-            "127.0.0.1", port, timeout=12, context=ssl.create_default_context(cafile=ca),
+            "127.0.0.1",
+            port,
+            timeout=12,
+            context=ssl.create_default_context(cafile=ca),
         )
     else:
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=12)
@@ -55,7 +63,10 @@ def exchange(port, verb, path, *, body=b"", headers=None, ca=None):
 
 def rpc(port, operation, **args):
     status, _, body = exchange(
-        port, "POST", "/_fixture/" + operation, body=encode(args),
+        port,
+        "POST",
+        "/_fixture/" + operation,
+        body=encode(args),
         headers={"content-type": "application/json"},
     )
     assert status == 200, (operation, status, body)
@@ -79,6 +90,8 @@ def make_server(port, handler, *, cert=None, key=None):
         def do_POST(self):
             request = self.rfile.read(int(self.headers.get("content-length", "0")))
             self.respond(request)
+
+        do_PATCH = do_POST
 
         def do_GET(self):
             self.respond(b"")
@@ -128,19 +141,27 @@ def cert_pair(path, label):
     now = datetime.now(UTC)
     certificate = (
         x509.CertificateBuilder()
-        .subject_name(name).issuer_name(name).public_key(signing.public_key())
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(signing.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - timedelta(minutes=1))
         .not_valid_after(now + timedelta(hours=1))
-        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ip_address("127.0.0.1"))]), False)
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ip_address("127.0.0.1"))]), False
+        )
         .sign(signing, hashes.SHA256())
     )
     cert = path / (label + ".pem")
     key = path / (label + ".key")
     cert.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
-    key.write_bytes(signing.private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
-    ))
+    key.write_bytes(
+        signing.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
     key.chmod(0o600)
     return str(cert), str(key)
 
@@ -169,23 +190,39 @@ def receiver():
         headers = {k.lower(): v for k, v in headers.items()}
         digest = sha256(body).hexdigest()
         assert headers["x-pas-payload-sha256"] == digest
-        arrivals.append({
-            "attempt": headers["x-pas-attempt"], "sha256": digest,
-            "body": body.decode(), "bytes": len(body), "method": method, "path": path,
-        })
+        arrivals.append(
+            {
+                "attempt": headers["x-pas-attempt"],
+                "sha256": digest,
+                "body": body.decode(),
+                "bytes": len(body),
+                "method": method,
+                "path": path,
+            }
+        )
         if outcome == "disconnect":
             return None, {}, b""
-        terminal = encode({
-            "attempt": str(uuid4()) if outcome == "wrong-attempt" else headers["x-pas-attempt"],
-            "payload_sha256": digest, "result": "Paired synthetic itinerary response.", "usage": 0,
-        })
+        terminal = encode(
+            {
+                "attempt": str(uuid4()) if outcome == "wrong-attempt" else headers["x-pas-attempt"],
+                "payload_sha256": digest,
+                "result": "Paired synthetic itinerary response.",
+                "usage": 0,
+            }
+        )
         return 200, {"x-fixture-signature": key.sign(terminal).hex()}, terminal
 
     server = make_server(0, handle)
-    print(encode({
-        "port": server.server_port, "pid": os.getpid(),
-        "key": key.public_key().public_bytes_raw().hex(),
-    }).decode(), flush=True)
+    print(
+        encode(
+            {
+                "port": server.server_port,
+                "pid": os.getpid(),
+                "key": key.public_key().public_bytes_raw().hex(),
+            }
+        ).decode(),
+        flush=True,
+    )
     server.serve_forever()
 
 

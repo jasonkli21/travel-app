@@ -282,14 +282,19 @@ def _context_records(trip: Trip, request: ContextReadRequest) -> tuple[ContextRe
     }.get(request.operation)
     if allowed is None or not set(fields).issubset(allowed):
         raise HTTPException(status_code=422, detail="context_fields_not_allowed")
-    trip_source: ContextPayload = {
-        "trip_title": trip.title,
-        "start_date": trip.start_date.isoformat(),
-        "end_date": trip.end_date.isoformat(),
-        "timezone": trip.timezone,
-        "itinerary_overview": _trip_overview(trip),
-        "trip_revision": trip.revision,
-    }
+    trip_source: ContextPayload = {}
+    if "trip_title" in fields:
+        trip_source["trip_title"] = trip.title
+    if "start_date" in fields:
+        trip_source["start_date"] = trip.start_date.isoformat()
+    if "end_date" in fields:
+        trip_source["end_date"] = trip.end_date.isoformat()
+    if "timezone" in fields:
+        trip_source["timezone"] = trip.timezone
+    if "itinerary_overview" in fields:
+        trip_source["itinerary_overview"] = _trip_overview(trip)
+    if "trip_revision" in fields:
+        trip_source["trip_revision"] = trip.revision
     if request.operation in {"current", "verify"}:
         return (
             _record(

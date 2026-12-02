@@ -24,6 +24,7 @@ import {
   travelApi,
   tripAttachmentsEnabled,
   personalAiContextEnabled,
+  privateTripPlanDemoEnabled,
 } from "../lib/api";
 import TripResearchPanel from "./trip-research-panel";
 import TripComparisonPanel from "./trip-comparison-panel";
@@ -413,7 +414,7 @@ export default function TripWorkspace({ tripId }: { tripId: string }) {
           <Link className="backLink" href="/">← All trips</Link>
           <h1>{trip.title}</h1>
           <p className="muted">{trip.start_date} → {trip.end_date}</p>
-          {personalAiContextEnabled ? <button className="secondary" type="button" onClick={openTripAssistant}>Ask Personal AI about this trip</button> : null}
+          {personalAiContextEnabled || privateTripPlanDemoEnabled ? <button className="secondary" type="button" onClick={openTripAssistant}>Ask Personal AI about this trip</button> : null}
         </div>
         <nav className="nav" aria-label="Trip navigation">
           <a href="#overview">Overview</a>
@@ -586,7 +587,7 @@ export default function TripWorkspace({ tripId }: { tripId: string }) {
         </div>
         <div className="aiBoundary"><span>Optional research</span><code>travel-api → personal-ai-system</code><p>Research and provider evidence remain separate from these authoritative manual records.</p></div>
       </aside>
-      {personalAiContextEnabled ? (
+      {personalAiContextEnabled || privateTripPlanDemoEnabled ? (
         <TravelAssistant
           key={trip.id}
           trip={trip}

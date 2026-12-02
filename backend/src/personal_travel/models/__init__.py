@@ -1,3 +1,4 @@
+from personal_travel.models.answer_context import AnswerContextGrant
 from personal_travel.models.auth import (
     AuthIdentity,
     AuthSession,
@@ -17,6 +18,7 @@ from personal_travel.models.private_plan import (
     PrivatePlanBinding,
     PrivatePlanConfirmation,
     PrivatePlanIntent,
+    PrivatePlanPrepared,
 )
 from personal_travel.models.proposal import ItineraryProposal
 from personal_travel.models.reservation import Reservation, SavedPlace
@@ -25,6 +27,7 @@ from personal_travel.models.source_command import DelegatedSourceCommand  # noqa
 from personal_travel.models.trip import Trip, TripDay
 
 __all__ = [
+    "AnswerContextGrant",
     "BookingImport",
     "BookingDeletionIntent",
     "SourceAttachment",
@@ -39,6 +42,7 @@ __all__ = [
     "PrivatePlanBinding",
     "PrivatePlanConfirmation",
     "PrivatePlanIntent",
+    "PrivatePlanPrepared",
     "Place",
     "Reservation",
     "SavedPlace",

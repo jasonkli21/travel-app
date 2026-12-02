@@ -88,9 +88,27 @@ class PlanPreview(StrictPlanModel):
 
 
 @dataclass(frozen=True, slots=True, repr=False)
+class PlanReceiptOwner:
+    """Operator-verified mapping for one exact human and two independent owners."""
+
+    issuer: str
+    subject: str
+    travel_owner: str
+    pas_owner: str
+
+    def __post_init__(self) -> None:
+        if any(
+            not value or value == "local" or value.strip() != value
+            for value in (self.issuer, self.subject, self.travel_owner, self.pas_owner)
+        ):
+            raise ValueError("private plan receipt owner mapping invalid")
+
+
+@dataclass(frozen=True, slots=True, repr=False)
 class PlanReceiptRegistration:
     key: Ed25519PublicKey
     destination: PlanDestination
+    owner: PlanReceiptOwner | None = None
 
 
 @dataclass(frozen=True, slots=True, repr=False)

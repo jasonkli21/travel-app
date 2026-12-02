@@ -245,12 +245,19 @@ class PrivatePlanJournal:
     ) -> PlanReceiptRegistration:
         if self.receipts is None or type(receipt) is not PlanReceipt:
             raise not_found("private plan")
+        mapping = self.receipts.owner
+        if mapping is not None and (mapping.issuer, mapping.subject, mapping.travel_owner) != (
+            binding.issuer,
+            binding.subject,
+            binding.owner_id,
+        ):
+            raise not_found("private plan")
         receipt.verify(
             self.receipts,
             operation=operation,
             target_id=binding.target_id,
             client_namespace=binding.client_namespace,
-            owner_id=binding.owner_id,
+            owner_id=binding.owner_id if mapping is None else mapping.pas_owner,
             issuer=binding.issuer,
             subject=binding.subject,
             conversation_id=conversation_id,
