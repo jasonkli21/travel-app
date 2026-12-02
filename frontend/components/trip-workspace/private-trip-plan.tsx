@@ -67,9 +67,18 @@ export function PrivateTripPlan({ tripId }: { tripId: string }) {
       }
     } catch (failure) {
       if (!request.signal.aborted) {
-        setNotice(failure instanceof ApiError && failure.status === 404
-          ? "The private plan is unavailable for this trip."
-          : "The action could not be verified. Check the original request status.");
+        if (failure instanceof ApiError && failure.status === 410) {
+          setState({
+            state: "expired", route: "synthetic", intent: null, expires_at: null,
+            input_tokens_estimated: null, context: [], answer: null,
+          });
+          setPreviewQuestion(null);
+          setNotice("The preview expired before it could be confirmed. Continue planning manually.");
+        } else {
+          setNotice(failure instanceof ApiError && failure.status === 404
+            ? "The private plan is unavailable for this trip."
+            : "The action could not be verified. Check the original request status.");
+        }
       }
     } finally {
       if (!request.signal.aborted) {
