@@ -16,6 +16,9 @@ const OUTCOME: Partial<Record<PrivateTripPlanState["state"], string>> = {
 export function PrivateTripPlan({ tripId }: { tripId: string }) {
   const [state, setState] = useState<PrivateTripPlanState | null>(null);
   const [draft, setDraft] = useState("");
+  // This is set only by the successful response to the preview request that
+  // submitted the same immutable question. Status recovery cannot recreate it.
+  const [previewQuestion, setPreviewQuestion] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -46,6 +49,7 @@ export function PrivateTripPlan({ tripId }: { tripId: string }) {
     setBusy(true);
     setNotice(null);
     setState(null);
+    if (operation !== "confirm") setPreviewQuestion(null);
     try {
       const next = operation === "preview" && value
         ? await travelApi.previewPrivatePlan(tripId, value, request.signal)
@@ -54,6 +58,11 @@ export function PrivateTripPlan({ tripId }: { tripId: string }) {
           : await travelApi.privatePlanStatus(tripId, request.signal);
       if (!request.signal.aborted) {
         setState(next);
+        if (operation === "preview" && value && next.state === "preview") {
+          setPreviewQuestion(value);
+        } else if (operation !== "preview") {
+          setPreviewQuestion(null);
+        }
         if (operation === "confirm") setDraft("");
       }
     } catch (failure) {
@@ -90,16 +99,16 @@ export function PrivateTripPlan({ tripId }: { tripId: string }) {
       {state?.state === "preview" && state.intent ? (
         <div className={styles.preview}>
           <h4>Context for this trip</h4>
-          {draft ? <p>{draft}</p> : null}
+          {previewQuestion ? <p>{previewQuestion}</p> : null}
           <ul>{state.context.map((item) => <li key={item}>{item}</li>)}</ul>
           <p>Excludes bookings, addresses, attachments, private notes, research, and other trips.</p>
           <p>{state.input_tokens_estimated} estimated input tokens. Expires at {state.expires_at ? new Date(state.expires_at).toLocaleTimeString() : "an unknown time"}.</p>
-          {draft ? (
+          {previewQuestion && previewQuestion === draft.trim() ? (
             <button type="button" className="primary" disabled={busy}
               onClick={() => { if (state.intent) void act("confirm", state.intent); }}>
               Confirm synthetic send
             </button>
-          ) : <p>The original question is no longer on this screen. Continue planning manually.</p>}
+          ) : <p>The exact original question is not verified on this screen. Continue planning manually.</p>}
         </div>
       ) : null}
       {state?.state === "completed" && state.answer ? (
