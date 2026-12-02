@@ -10,13 +10,15 @@ import sys
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from uuid import UUID
+from shutil import which
+from threading import Event
+from uuid import UUID, uuid4
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select
+from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
 
 from personal_travel.api.routes.answer_context import mount_answer_context_source
@@ -27,6 +29,7 @@ from personal_travel.models.trip import Trip
 from personal_travel.services.answer_context import (
     SOURCE_PATH,
     AnswerContextRegistration,
+    AnswerContextRequest,
     AnswerContextSource,
 )
 from personal_travel.services.errors import DomainError
@@ -148,7 +151,7 @@ def test_grant_owner_cas_and_restart(database_engine, clean_database):
     )
 
 
-def access(key, *, subject, audience, client, kind="access_token"):
+def access(key, *, subject, audience, client, kind="access_token", issuer=ISSUER):
     def encode(value):
         return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=")
 
@@ -157,7 +160,7 @@ def access(key, *, subject, audience, client, kind="access_token"):
             encode({"alg": "HS256", "typ": "JWT"}),
             encode(
                 {
-                    "iss": ISSUER,
+                    "iss": issuer,
                     "sub": subject,
                     "aud": audience,
                     "client": client,
@@ -171,7 +174,7 @@ def access(key, *, subject, audience, client, kind="access_token"):
     return b".".join((message, signature)).decode()
 
 
-@pytest.mark.parametrize("family", ["claude", "gemini"])
+@pytest.mark.parametrize("family", ["chatgpt", "claude", "gemini"])
 def test_native_pas_peer(database_engine, clean_database, tmp_path, family):
     peer_python = os.getenv("ANSWER_CONTEXT_PAS_PYTHON")
     peer_script = os.getenv("ANSWER_CONTEXT_PAS_PEER")
@@ -212,6 +215,9 @@ def test_native_pas_peer(database_engine, clean_database, tmp_path, family):
         }
     counts = Counter()
     race = False
+    pause_search = False
+    release_search = Event()
+    returned_search = Event()
     key = Ed25519PrivateKey.generate()
     access_key = secrets.token_bytes(32)
     service_token = secrets.token_urlsafe(32)
@@ -265,6 +271,9 @@ def test_native_pas_peer(database_engine, clean_database, tmp_path, family):
                         version=1,
                     )
                 race = False
+            if pause_search and op == "search":
+                release_search.wait(timeout=4)
+                returned_search.set()
             return result.status_code, dict(result.headers), result.content
 
         with threaded(make_server(0, route, cert=cert, key=tls_key)) as port:
@@ -320,11 +329,18 @@ def test_native_pas_peer(database_engine, clean_database, tmp_path, family):
                     provenance = read()
                     assert provenance["fence_sentinel"]
                     print("PAS reader origin:", provenance["origin"])
-                    for token in (
-                        {"client": "other-native-client"},
-                        {"audience": "https://other.invalid/mcp"},
+                    swaps = [
                         {"kind": "id_token"},
-                    ):
+                        {"issuer": "https://foreign-issuer.invalid"},
+                    ]
+                    for foreign in {"chatgpt", "claude", "gemini"} - {family}:
+                        swaps.extend(
+                            (
+                                {"client": f"{foreign}-native-client"},
+                                {"audience": f"https://{foreign}.invalid/mcp"},
+                            )
+                        )
+                    for token in swaps:
                         assert call("search", {"query": "Demo"}, **token)["status"] == 401
                     assert not counts
                     assert call("search", {"query": "Demo"}, "unknown")["result"]["isError"]
@@ -392,6 +408,17 @@ def test_native_pas_peer(database_engine, clean_database, tmp_path, family):
                     assert call("search", {"query": "Harbor"})["result"]["structuredContent"][
                         "results"
                     ]
+                    before = counts.copy()
+                    assert call("search", {"query": "界" * 86})["result"] is None
+                    assert counts == before
+                    pause_search = True
+                    try:
+                        assert call("search", {"query": "Harbor"})["result"]["isError"]
+                    finally:
+                        release_search.set()
+                    assert returned_search.wait(timeout=2)
+                    assert counts["search:200"] == before["search:200"] + 1
+                    assert counts["verify"] == before["verify"]
                     print("Native source counters:", dict(sorted(counts.items())))
                     write({"stop": True})
                     assert peer.wait(timeout=10) == 0
@@ -401,3 +428,104 @@ def test_native_pas_peer(database_engine, clean_database, tmp_path, family):
     event.remove(database_engine, "before_cursor_execute", db_observer)
     with Session(database_engine) as session:
         assert len(session.scalars(select(Trip.id)).all()) == 3
+
+
+def test_named_grant_restore_requires_new_consent(database_engine, clean_database, tmp_path):
+    original = database_engine.url
+    pg_dump, pg_restore = which("pg_dump"), which("pg_restore")
+    if (
+        original.host != "127.0.0.1"
+        or not original.database.startswith("test_")
+        or not pg_dump
+        or not pg_restore
+    ):
+        pytest.skip("named restore requires a dedicated loopback test database and matching tools")
+
+    owners, trips = seed(database_engine)
+    expiry = datetime.now(UTC) + timedelta(minutes=4)
+    args = (ISSUER, "client", "https://claude.invalid/mcp", "claude-mcp", "source", "conn", 1)
+    source = AnswerContextSource(AnswerContextRegistration(*args))
+    with Session(database_engine) as session:
+        grant = source.issue(
+            session,
+            principal=owners["a"],
+            trip_id=trips[0],
+            include_dates=False,
+            expires_at=expiry,
+        )
+        schema = session.scalar(text("SELECT current_schema()"))
+    native = original.set(drivername="postgresql")
+    archive = str(tmp_path / "answer-context.dump")
+    env = os.environ | {"PGPASSWORD": original.password or ""}
+    subprocess.run(
+        [pg_dump, "-w", "-Fc", "-n", schema, "-f", archive, "--dbname", native.render_as_string()],
+        check=True,
+        timeout=20,
+        env=env,
+    )
+    with Session(database_engine) as session:
+        source.revoke(session, principal=owners["a"], grant_id=grant, version=1)
+        assert source.status(session, principal=owners["a"], grant_id=grant)[2] == "revoked"
+
+    name = f"test_travel_grant_restore_{uuid4().hex}"
+    admin = create_engine(original, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.exec_driver_sql(f'CREATE DATABASE "{name}"')
+    restored = create_engine(
+        original.set(database=name),
+        connect_args={"options": f"-csearch_path={schema}"},
+    )
+    try:
+        subprocess.run(
+            [
+                pg_restore,
+                "-w",
+                "--exit-on-error",
+                "--dbname",
+                native.set(database=name).render_as_string(),
+                archive,
+            ],
+            check=True,
+            timeout=20,
+            env=env,
+        )
+        restarted = AnswerContextSource(AnswerContextRegistration(*args))
+        with Session(restored) as session:
+            assert session.get(AnswerContextGrant, grant).revoked is False
+            session.rollback()
+            body = {
+                "protocol": "travel-answer-context/1",
+                "path": SOURCE_PATH,
+                "method": "POST",
+                "purpose": "answer-context",
+                "registration": restarted.registration.digest,
+                "grant_id": grant,
+                "version": 1,
+                "operation": "search",
+                "query": "Harbor",
+                **restarted.registration.binding,
+            }
+            with session.begin(), pytest.raises(DomainError):
+                restarted.read(
+                    session,
+                    AnswerContextRequest.model_validate(body),
+                    issuer=ISSUER,
+                    subject="a",
+                )
+            replacement = restarted.issue(
+                session,
+                principal=owners["a"],
+                trip_id=trips[0],
+                include_dates=False,
+                expires_at=expiry,
+            )
+            with session.begin():
+                request = AnswerContextRequest.model_validate(body | {"grant_id": replacement})
+                assert (
+                    restarted.read(session, request, issuer=ISSUER, subject="a")["matched"] is True
+                )
+    finally:
+        restored.dispose()
+        with admin.connect() as connection:
+            connection.exec_driver_sql(f'DROP DATABASE "{name}"')
+        admin.dispose()
